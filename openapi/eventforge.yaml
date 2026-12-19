@@ -1,0 +1,1143 @@
+openapi: 3.1.0
+info:
+  title: EventForge API
+  version: 1.0.0
+  summary: Multi-tenant event ingestion and reliable webhook delivery.
+  description: |
+    EventForge accepts events over HTTP, stores them durably in PostgreSQL and
+    delivers them to webhook endpoints **at least once**. Receivers must
+    de-duplicate on `X-EventForge-Delivery-Id`; no ordering is guaranteed.
+
+    Two kinds of credentials exist. The dashboard uses an `HttpOnly` session
+    cookie and must send an allowed `Origin` header on every state-changing
+    request. Integrations use a project API key as a bearer token, limited to
+    the operations that list `apiKey`.
+
+    Resources of other tenants are always reported as `404`.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: http://localhost:4811
+    description: Local Docker Compose stack
+tags:
+  - name: Health
+  - name: Auth
+  - name: Organizations
+  - name: Projects
+  - name: Endpoints
+  - name: API keys
+  - name: Events
+  - name: Deliveries
+security:
+  - session: []
+
+paths:
+  /health/live:
+    get:
+      operationId: getLiveness
+      tags: [Health]
+      summary: Process liveness
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/Health" }
+  /health/ready:
+    get:
+      operationId: getReadiness
+      tags: [Health]
+      summary: Readiness to accept events
+      description: Depends on PostgreSQL only. A broker outage does not stop ingestion.
+      security: []
+      responses:
+        "200": { $ref: "#/components/responses/Health" }
+        "503": { $ref: "#/components/responses/Health" }
+
+  /api/v1/auth/login:
+    post:
+      operationId: login
+      tags: [Auth]
+      summary: Open a dashboard session
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+                password: { type: string, maxLength: 256, writeOnly: true }
+            example: { email: owner@example.com, password: "<your password>" }
+      responses:
+        "200":
+          description: Signed in. The session token is only ever sent as a cookie.
+          headers:
+            Set-Cookie: { schema: { type: string } }
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Session" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      tags: [Auth]
+      summary: Revoke the current session
+      responses:
+        "204": { description: Signed out }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/auth/me:
+    get:
+      operationId: getCurrentSession
+      tags: [Auth]
+      summary: Describe the current session
+      responses:
+        "200":
+          description: Current session
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Session" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/v1/organizations:
+    get:
+      operationId: listOrganizations
+      tags: [Organizations]
+      summary: List the caller's organizations
+      responses:
+        "200":
+          description: Organizations with the caller's role in each
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Organization" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    post:
+      operationId: createOrganization
+      tags: [Organizations]
+      summary: Create an organization
+      description: Only users who already own an organization may create another one.
+      requestBody: { $ref: "#/components/requestBodies/Name" }
+      responses:
+        "201":
+          description: Created; the caller is its owner
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Organization" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/organizations/{orgId}:
+    parameters: [{ $ref: "#/components/parameters/OrgId" }]
+    patch:
+      operationId: updateOrganization
+      tags: [Organizations]
+      summary: Rename an organization (owner)
+      requestBody: { $ref: "#/components/requestBodies/Name" }
+      responses:
+        "204": { description: Updated }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/organizations/{orgId}/members:
+    parameters: [{ $ref: "#/components/parameters/OrgId" }]
+    get:
+      operationId: listMembers
+      tags: [Organizations]
+      summary: List members (viewer)
+      description: Accounts are added with the `eventforge member add` command.
+      responses:
+        "200":
+          description: Members
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Member" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/organizations/{orgId}/members/{userId}:
+    parameters:
+      - { $ref: "#/components/parameters/OrgId" }
+      - { name: userId, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      operationId: updateMember
+      tags: [Organizations]
+      summary: Change a member's role (owner)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [role]
+              properties:
+                role: { $ref: "#/components/schemas/Role" }
+            example: { role: admin }
+      responses:
+        "204": { description: Updated }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    delete:
+      operationId: removeMember
+      tags: [Organizations]
+      summary: Remove a member (owner)
+      responses:
+        "204": { description: Removed }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/organizations/{orgId}/audit-logs:
+    parameters: [{ $ref: "#/components/parameters/OrgId" }]
+    get:
+      operationId: listAuditLogs
+      tags: [Organizations]
+      summary: List audit entries, newest first (admin)
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+      responses:
+        "200":
+          description: One page of audit entries
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/AuditEntry" } }
+                  next_cursor: { $ref: "#/components/schemas/NextCursor" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/organizations/{orgId}/projects:
+    parameters: [{ $ref: "#/components/parameters/OrgId" }]
+    get:
+      operationId: listProjects
+      tags: [Projects]
+      summary: List projects (viewer)
+      responses:
+        "200":
+          description: Projects
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Project" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    post:
+      operationId: createProject
+      tags: [Projects]
+      summary: Create a project (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { $ref: "#/components/schemas/Name" }
+                slug:
+                  type: string
+                  description: Derived from the name when omitted.
+                  pattern: "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)?$"
+            example: { name: Storefront, slug: storefront }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Project" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/v1/projects/{projectId}:
+    parameters: [{ $ref: "#/components/parameters/ProjectId" }]
+    get:
+      operationId: getProject
+      tags: [Projects]
+      summary: Get a project (viewer)
+      responses:
+        "200":
+          description: Project
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Project" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    patch:
+      operationId: updateProject
+      tags: [Projects]
+      summary: Rename, archive or reactivate a project (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name: { $ref: "#/components/schemas/Name" }
+                status: { $ref: "#/components/schemas/ProjectStatus" }
+            example: { status: archived }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Project" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/projects/{projectId}/metrics:
+    parameters: [{ $ref: "#/components/parameters/ProjectId" }]
+    get:
+      operationId: getProjectMetrics
+      tags: [Projects]
+      summary: Summarise the last 24 hours (viewer)
+      description: Computed from persisted rows at request time.
+      responses:
+        "200":
+          description: Metrics
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Metrics" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/v1/projects/{projectId}/endpoints:
+    parameters: [{ $ref: "#/components/parameters/ProjectId" }]
+    get:
+      operationId: listEndpoints
+      tags: [Endpoints]
+      summary: List webhook endpoints (viewer)
+      responses:
+        "200":
+          description: Endpoints. Signing secrets are never included.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Endpoint" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    post:
+      operationId: createEndpoint
+      tags: [Endpoints]
+      summary: Register a webhook endpoint (admin)
+      description: |
+        The URL must use `https` on an allowed port and a public host. Private,
+        loopback, link-local and reserved addresses are refused here and again
+        whenever a connection is opened.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, url]
+              properties:
+                name: { $ref: "#/components/schemas/Name" }
+                url: { type: string, format: uri, maxLength: 2048 }
+                max_attempts: { $ref: "#/components/schemas/MaxAttempts" }
+            example: { name: Orders service, url: "https://hooks.example.com/orders", max_attempts: 8 }
+      responses:
+        "201":
+          description: Created. `signing_secret` is disclosed only in this response.
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/EndpointWithSecret" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/projects/{projectId}/endpoints/{endpointId}:
+    parameters:
+      - { $ref: "#/components/parameters/ProjectId" }
+      - { $ref: "#/components/parameters/EndpointId" }
+    get:
+      operationId: getEndpoint
+      tags: [Endpoints]
+      summary: Get an endpoint (viewer)
+      responses:
+        "200":
+          description: Endpoint
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Endpoint" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    patch:
+      operationId: updateEndpoint
+      tags: [Endpoints]
+      summary: Update, disable or enable an endpoint (admin)
+      description: |
+        Pending deliveries use the current URL. Deliveries attempted while the
+        endpoint is disabled end as `failed_terminal` and can be replayed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name: { $ref: "#/components/schemas/Name" }
+                url: { type: string, format: uri, maxLength: 2048 }
+                status: { $ref: "#/components/schemas/EndpointStatus" }
+                max_attempts: { $ref: "#/components/schemas/MaxAttempts" }
+            example: { status: disabled }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Endpoint" } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    delete:
+      operationId: deleteEndpoint
+      tags: [Endpoints]
+      summary: Delete an endpoint, keeping its delivery history (admin)
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/projects/{projectId}/endpoints/{endpointId}/rotate-secret:
+    parameters:
+      - { $ref: "#/components/parameters/ProjectId" }
+      - { $ref: "#/components/parameters/EndpointId" }
+    post:
+      operationId: rotateEndpointSecret
+      tags: [Endpoints]
+      summary: Rotate the signing secret (admin)
+      description: |
+        Until `previous_secret_expires_at`, every request carries one `v1=`
+        signature per secret, comma separated and newest first, so receivers can
+        switch without losing deliveries. Rotating again during that window
+        retires the oldest secret immediately.
+      responses:
+        "200":
+          description: Rotated. `signing_secret` is disclosed only in this response.
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/EndpointWithSecret" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/v1/projects/{projectId}/api-keys:
+    parameters: [{ $ref: "#/components/parameters/ProjectId" }]
+    get:
+      operationId: listApiKeys
+      tags: [API keys]
+      summary: List API key metadata (admin)
+      responses:
+        "200":
+          description: Keys. Tokens cannot be retrieved again.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/ApiKey" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    post:
+      operationId: createApiKey
+      tags: [API keys]
+      summary: Create an API key (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, scopes]
+              properties:
+                name: { $ref: "#/components/schemas/Name" }
+                scopes: { type: array, minItems: 1, items: { $ref: "#/components/schemas/Scope" } }
+                expires_at: { type: [string, "null"], format: date-time }
+            example: { name: Checkout service, scopes: ["events:write"], expires_at: null }
+      responses:
+        "201":
+          description: Created. `token` is disclosed only in this response.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [api_key, token]
+                properties:
+                  api_key: { $ref: "#/components/schemas/ApiKey" }
+                  token: { type: string, pattern: "^ef_live_[0-9a-f]{8}_[A-Za-z0-9_-]{43}$" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/projects/{projectId}/api-keys/{keyId}/revoke:
+    parameters:
+      - { $ref: "#/components/parameters/ProjectId" }
+      - { name: keyId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: revokeApiKey
+      tags: [API keys]
+      summary: Revoke an API key immediately (admin)
+      responses:
+        "200":
+          description: Revoked. Repeating the call has no further effect.
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/ApiKey" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/v1/projects/{projectId}/events:
+    parameters: [{ $ref: "#/components/parameters/ProjectId" }]
+    post:
+      operationId: ingestEvent
+      tags: [Events]
+      summary: Ingest an event (events:write)
+      description: |
+        `202` is sent only after the event, its deliveries and their dispatch
+        intents are committed. After a `503` or a network failure, retry with
+        the **same** `Idempotency-Key`. An event with no active endpoint is
+        still stored, with `delivery_count` 0.
+
+        Two requests are identical when `type`, `payload`, `external_id` and
+        `occurred_at` match; key order and whitespace in `payload` are ignored.
+      security:
+        - apiKey: []
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EventInput" }
+            example:
+              type: order.created
+              payload: { order_id: demo-123 }
+              occurred_at: "2026-12-19T12:00:00Z"
+      responses:
+        "202":
+          description: Durably accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EventAccepted" }
+              example:
+                event_id: 019b3f0e-7c1a-7d52-9c55-5b1f0a9d4e11
+                delivery_count: 1
+                received_at: "2026-12-19T12:00:00.123456Z"
+                duplicate: false
+                request_id: 5f0c1c1e-0f6b-4d43-8a51-3f6f6f0b7f11
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409":
+          description: The key was already used for a different request, or the project is archived
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+              example:
+                error:
+                  code: idempotency_conflict
+                  message: this Idempotency-Key was already used with a different request
+                  request_id: 5f0c1c1e-0f6b-4d43-8a51-3f6f6f0b7f11
+        "413":
+          description: Body larger than 256 KiB
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Error" } }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    get:
+      operationId: listEvents
+      tags: [Events]
+      summary: List events, newest first (viewer or events:read)
+      security:
+        - session: []
+        - apiKey: []
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - { name: type, in: query, description: Exact event type, schema: { type: string, maxLength: 128 } }
+        - { name: from, in: query, description: Received at or after, schema: { type: string, format: date-time } }
+        - { name: to, in: query, description: Received before, schema: { type: string, format: date-time } }
+      responses:
+        "200":
+          description: One page of events
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/EventSummary" } }
+                  next_cursor: { $ref: "#/components/schemas/NextCursor" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/projects/{projectId}/events/{eventId}:
+    parameters:
+      - { $ref: "#/components/parameters/ProjectId" }
+      - { name: eventId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getEvent
+      tags: [Events]
+      summary: Get an event with its payload and latest 100 deliveries (viewer or events:read)
+      security:
+        - session: []
+        - apiKey: []
+      responses:
+        "200":
+          description: Event
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/Event" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+  /api/v1/projects/{projectId}/deliveries:
+    parameters: [{ $ref: "#/components/parameters/ProjectId" }]
+    get:
+      operationId: listDeliveries
+      tags: [Deliveries]
+      summary: List deliveries, newest first (viewer or events:read)
+      security:
+        - session: []
+        - apiKey: []
+      parameters:
+        - { $ref: "#/components/parameters/Limit" }
+        - { $ref: "#/components/parameters/Cursor" }
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/DeliveryStatus" } }
+        - { name: event_id, in: query, schema: { type: string, format: uuid } }
+        - { name: endpoint_id, in: query, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: One page of deliveries
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Delivery" } }
+                  next_cursor: { $ref: "#/components/schemas/NextCursor" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/projects/{projectId}/deliveries/{deliveryId}:
+    parameters:
+      - { $ref: "#/components/parameters/ProjectId" }
+      - { $ref: "#/components/parameters/DeliveryId" }
+    get:
+      operationId: getDelivery
+      tags: [Deliveries]
+      summary: Get a delivery with its attempt history (viewer or events:read)
+      security:
+        - session: []
+        - apiKey: []
+      responses:
+        "200":
+          description: Delivery
+          content:
+            application/json: { schema: { $ref: "#/components/schemas/DeliveryDetail" } }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /api/v1/projects/{projectId}/deliveries/{deliveryId}/replay:
+    parameters:
+      - { $ref: "#/components/parameters/ProjectId" }
+      - { $ref: "#/components/parameters/DeliveryId" }
+    post:
+      operationId: replayDelivery
+      tags: [Deliveries]
+      summary: Replay a failed delivery (admin)
+      description: |
+        Creates a new delivery that references the original, which never
+        changes. Only `failed_terminal` and `dead_lettered` deliveries of an
+        active endpoint can be replayed.
+      parameters:
+        - { $ref: "#/components/parameters/IdempotencyKey" }
+      responses:
+        "202":
+          description: Replay accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [delivery_id, replay_of_delivery_id, duplicate, request_id]
+                properties:
+                  delivery_id: { type: string, format: uuid }
+                  replay_of_delivery_id: { type: string, format: uuid }
+                  duplicate: { type: boolean, description: True when the key was already used for this delivery }
+                  request_id: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthenticated" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/ValidationFailed" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: ef_session
+      description: Named `__Host-ef_session` when served over HTTPS.
+    apiKey:
+      type: http
+      scheme: bearer
+      bearerFormat: ef_live_<prefix>_<secret>
+
+  parameters:
+    OrgId: { name: orgId, in: path, required: true, schema: { type: string, format: uuid } }
+    ProjectId: { name: projectId, in: path, required: true, schema: { type: string, format: uuid } }
+    EndpointId: { name: endpointId, in: path, required: true, schema: { type: string, format: uuid } }
+    DeliveryId: { name: deliveryId, in: path, required: true, schema: { type: string, format: uuid } }
+    Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
+    Cursor: { name: cursor, in: query, description: "`next_cursor` of the previous page", schema: { type: string } }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 1-255 visible ASCII characters, unique per project and logical request. Kept for 24 hours by default.
+      schema: { type: string, minLength: 1, maxLength: 255 }
+
+  requestBodies:
+    Name:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [name]
+            properties:
+              name: { $ref: "#/components/schemas/Name" }
+          example: { name: Acme }
+
+  responses:
+    Health:
+      description: Health status
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [status]
+            properties:
+              status: { type: string, enum: [ok, unavailable] }
+              checks: { type: object, additionalProperties: { type: string } }
+    BadRequest:
+      description: The request could not be parsed or lacks a required header
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: malformed_json, message: the body is not valid JSON or contains unknown fields, request_id: 5f0c1c1e } }
+    Unauthenticated:
+      description: Missing, expired, revoked or unknown credentials
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: unauthenticated, message: valid credentials are required, request_id: 5f0c1c1e } }
+    Forbidden:
+      description: The role, scope or request origin does not allow this action
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: forbidden, message: your role or key scope does not allow this action, request_id: 5f0c1c1e } }
+    NotFound:
+      description: The resource does not exist or belongs to another tenant
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: not_found, message: the requested resource does not exist, request_id: 5f0c1c1e } }
+    Conflict:
+      description: The current state does not allow this change
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: delivery_not_replayable, message: only failed_terminal and dead_lettered deliveries can be replayed, request_id: 5f0c1c1e } }
+    ValidationFailed:
+      description: A field has an unacceptable value
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: validation_failed, message: "url: must use https", request_id: 5f0c1c1e, details: { field: url, reason: must use https } } }
+    RateLimited:
+      description: Too many requests
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: rate_limited, message: too many requests; retry later, request_id: 5f0c1c1e } }
+    Unavailable:
+      description: The database did not confirm the request
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: { code: unavailable, message: the request was not confirmed; retry with the same Idempotency-Key, request_id: 5f0c1c1e } }
+
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, request_id]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            request_id: { type: string }
+            details: { type: object, additionalProperties: true }
+    NextCursor: { type: string, description: Absent on the last page }
+    Name: { type: string, minLength: 1, maxLength: 120 }
+    MaxAttempts: { type: [integer, "null"], minimum: 1, maximum: 20, description: Attempt budget; null uses the server default }
+    Role: { type: string, enum: [owner, admin, viewer] }
+    Scope: { type: string, enum: ["events:write", "events:read"] }
+    ProjectStatus: { type: string, enum: [active, archived] }
+    EndpointStatus: { type: string, enum: [active, disabled] }
+    DeliveryStatus: { type: string, enum: [queued, processing, retry_scheduled, succeeded, failed_terminal, dead_lettered] }
+    Session:
+      type: object
+      additionalProperties: false
+      required: [user, expires_at]
+      properties:
+        user:
+          type: object
+          additionalProperties: false
+          required: [id, email]
+          properties:
+            id: { type: string, format: uuid }
+            email: { type: string }
+        expires_at: { type: string, format: date-time }
+    Organization:
+      type: object
+      additionalProperties: false
+      required: [id, name, role, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        created_at: { type: string, format: date-time }
+    Member:
+      type: object
+      additionalProperties: false
+      required: [user_id, email, role, created_at]
+      properties:
+        user_id: { type: string, format: uuid }
+        email: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        created_at: { type: string, format: date-time }
+    Project:
+      type: object
+      additionalProperties: false
+      required: [id, organization_id, name, slug, status, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        organization_id: { type: string, format: uuid }
+        name: { type: string }
+        slug: { type: string }
+        status: { $ref: "#/components/schemas/ProjectStatus" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    Endpoint:
+      type: object
+      additionalProperties: false
+      required: [id, project_id, name, url, status, max_attempts, secret_version, previous_secret_expires_at, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        name: { type: string }
+        url: { type: string }
+        status: { $ref: "#/components/schemas/EndpointStatus" }
+        max_attempts: { $ref: "#/components/schemas/MaxAttempts" }
+        secret_version: { type: integer }
+        previous_secret_expires_at: { type: [string, "null"], format: date-time, description: End of the rotation overlap }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    EndpointWithSecret:
+      type: object
+      additionalProperties: false
+      required: [endpoint, signing_secret]
+      properties:
+        endpoint: { $ref: "#/components/schemas/Endpoint" }
+        signing_secret: { type: string, pattern: "^whsec_[A-Za-z0-9_-]{43}$" }
+    ApiKey:
+      type: object
+      additionalProperties: false
+      required: [id, project_id, name, prefix, scopes, created_at, expires_at, revoked_at, last_used_at]
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        name: { type: string }
+        prefix: { type: string, description: Identifies the key; not secret }
+        scopes: { type: array, items: { $ref: "#/components/schemas/Scope" } }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: [string, "null"], format: date-time }
+        revoked_at: { type: [string, "null"], format: date-time }
+        last_used_at: { type: [string, "null"], format: date-time, description: Accurate to one minute }
+    EventInput:
+      type: object
+      additionalProperties: false
+      required: [type, payload]
+      properties:
+        type:
+          type: string
+          maxLength: 128
+          pattern: "^[a-zA-Z0-9_-]+(\\.[a-zA-Z0-9_-]+)*$"
+        payload:
+          type: object
+          additionalProperties: true
+          description: Any JSON object up to 64 levels deep. The NUL character is not allowed.
+        external_id: { type: [string, "null"], minLength: 1, maxLength: 255 }
+        occurred_at: { type: [string, "null"], format: date-time, description: Defaults to the time of receipt }
+    EventAccepted:
+      type: object
+      additionalProperties: false
+      required: [event_id, delivery_count, received_at, duplicate, request_id]
+      properties:
+        event_id: { type: string, format: uuid }
+        delivery_count: { type: integer, minimum: 0 }
+        received_at: { type: string, format: date-time }
+        duplicate: { type: boolean, description: True when an earlier request with this key created the event }
+        request_id: { type: string }
+    EventSummary:
+      type: object
+      additionalProperties: false
+      required: [id, type, external_id, occurred_at, received_at, delivery_count]
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string }
+        external_id: { type: [string, "null"] }
+        occurred_at: { type: string, format: date-time }
+        received_at: { type: string, format: date-time }
+        delivery_count: { type: integer }
+    Event:
+      type: object
+      additionalProperties: false
+      required: [id, type, external_id, occurred_at, received_at, delivery_count, payload, deliveries]
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string }
+        external_id: { type: [string, "null"] }
+        occurred_at: { type: string, format: date-time }
+        received_at: { type: string, format: date-time }
+        delivery_count: { type: integer }
+        payload: { type: object, additionalProperties: true }
+        deliveries: { type: array, items: { $ref: "#/components/schemas/Delivery" } }
+    Delivery:
+      type: object
+      additionalProperties: false
+      required: [id, event_id, event_type, endpoint_id, endpoint_name, endpoint_url, status, attempt_count, max_attempts, next_attempt_at, last_error_class, last_http_status, replay_of_delivery_id, created_at, completed_at]
+      properties:
+        id: { type: string, format: uuid }
+        event_id: { type: string, format: uuid }
+        event_type: { type: string }
+        endpoint_id: { type: string, format: uuid }
+        endpoint_name: { type: string }
+        endpoint_url: { type: string }
+        status: { $ref: "#/components/schemas/DeliveryStatus" }
+        attempt_count: { type: integer }
+        max_attempts: { type: integer }
+        next_attempt_at: { type: [string, "null"], format: date-time }
+        last_error_class: { type: [string, "null"] }
+        last_http_status: { type: [integer, "null"] }
+        replay_of_delivery_id: { type: [string, "null"], format: uuid }
+        created_at: { type: string, format: date-time }
+        completed_at: { type: [string, "null"], format: date-time }
+    DeliveryDetail:
+      type: object
+      additionalProperties: false
+      required: [id, event_id, event_type, endpoint_id, endpoint_name, endpoint_url, status, attempt_count, max_attempts, next_attempt_at, last_error_class, last_http_status, replay_of_delivery_id, created_at, completed_at, replay_delivery_ids, attempts]
+      properties:
+        id: { type: string, format: uuid }
+        event_id: { type: string, format: uuid }
+        event_type: { type: string }
+        endpoint_id: { type: string, format: uuid }
+        endpoint_name: { type: string }
+        endpoint_url: { type: string }
+        status: { $ref: "#/components/schemas/DeliveryStatus" }
+        attempt_count: { type: integer }
+        max_attempts: { type: integer }
+        next_attempt_at: { type: [string, "null"], format: date-time }
+        last_error_class: { type: [string, "null"] }
+        last_http_status: { type: [integer, "null"] }
+        replay_of_delivery_id: { type: [string, "null"], format: uuid }
+        created_at: { type: string, format: date-time }
+        completed_at: { type: [string, "null"], format: date-time }
+        replay_delivery_ids: { type: array, items: { type: string, format: uuid } }
+        attempts: { type: array, items: { $ref: "#/components/schemas/Attempt" } }
+    Attempt:
+      type: object
+      additionalProperties: false
+      required: [number, status, target_url, started_at, finished_at, duration_ms, http_status, error_class, error_message, response_content_type, response_bytes, retry_after_ms]
+      properties:
+        number: { type: integer }
+        status:
+          type: string
+          enum: [started, succeeded, failed, unknown]
+          description: "`unknown` means the worker stopped before recording an outcome; the receiver may have processed the request"
+        target_url: { type: string }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: [string, "null"], format: date-time }
+        duration_ms: { type: [integer, "null"] }
+        http_status: { type: [integer, "null"] }
+        error_class: { type: [string, "null"] }
+        error_message: { type: [string, "null"] }
+        response_content_type: { type: [string, "null"] }
+        response_bytes: { type: [integer, "null"], description: Bytes read; response bodies are never stored }
+        retry_after_ms: { type: [integer, "null"], description: "Delay requested by the receiver, before capping" }
+    Latency:
+      type: object
+      additionalProperties: false
+      required: [count, avg_ms, p50_ms, p95_ms]
+      properties:
+        count: { type: integer }
+        avg_ms: { type: [number, "null"] }
+        p50_ms: { type: [number, "null"] }
+        p95_ms: { type: [number, "null"] }
+    Metrics:
+      type: object
+      additionalProperties: false
+      required: [since, generated_at, events_accepted, deliveries_by_status, backlog, attempt_latency, delivery_latency, hourly]
+      properties:
+        since: { type: string, format: date-time }
+        generated_at: { type: string, format: date-time }
+        events_accepted: { type: integer }
+        deliveries_by_status:
+          type: object
+          description: Deliveries created in the window, by current status
+          additionalProperties: false
+          required: [queued, processing, retry_scheduled, succeeded, failed_terminal, dead_lettered]
+          properties:
+            queued: { type: integer }
+            processing: { type: integer }
+            retry_scheduled: { type: integer }
+            succeeded: { type: integer }
+            failed_terminal: { type: integer }
+            dead_lettered: { type: integer }
+        backlog:
+          type: object
+          description: Unfinished deliveries of any age
+          additionalProperties: false
+          required: [queued, processing, retry_scheduled]
+          properties:
+            queued: { type: integer }
+            processing: { type: integer }
+            retry_scheduled: { type: integer }
+        attempt_latency: { $ref: "#/components/schemas/Latency" }
+        delivery_latency: { $ref: "#/components/schemas/Latency" }
+        hourly:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [hour, events, succeeded, failed]
+            properties:
+              hour: { type: string, format: date-time }
+              events: { type: integer }
+              succeeded: { type: integer }
+              failed: { type: integer }
+    AuditEntry:
+      type: object
+      additionalProperties: false
+      required: [id, actor_type, actor_id, actor_label, action, resource_type, resource_id, metadata, request_id, occurred_at]
+      properties:
+        id: { type: string, format: uuid }
+        actor_type: { type: string, enum: [user, cli, anonymous] }
+        actor_id: { type: [string, "null"], format: uuid }
+        actor_label: { type: string }
+        action: { type: string }
+        resource_type: { type: string }
+        resource_id: { type: [string, "null"], format: uuid }
+        metadata: { type: object, additionalProperties: true }
+        request_id: { type: string }
+        occurred_at: { type: string, format: date-time }

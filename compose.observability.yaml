@@ -1,0 +1,98 @@
+# Optional telemetry: traces in Tempo, metrics in Prometheus, both in Grafana.
+#   docker compose -f compose.yaml -f compose.observability.yaml up -d --wait
+x-hardening: &hardening
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  restart: unless-stopped
+  logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+
+x-otel: &otel
+  environment: { OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318" }
+
+services:
+  api: *otel
+  publisher: *otel
+  scheduler: *otel
+  worker: *otel
+
+  otel-collector:
+    <<: *hardening
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes: [./deploy/observability/otel-collector.yaml:/etc/otelcol/config.yaml:ro]
+    networks: [data, telemetry]
+    mem_limit: 300m
+    depends_on:
+      prometheus: { condition: service_healthy }
+      tempo: { condition: service_started }
+
+  prometheus:
+    <<: *hardening
+    image: prom/prometheus:v3.17.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --web.enable-otlp-receiver
+    volumes:
+      - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    networks: [telemetry]
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 30s
+      start_interval: 1s
+
+  tempo:
+    <<: *hardening
+    image: grafana/tempo:2.10.11
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./deploy/observability/tempo.yaml:/etc/tempo.yaml:ro
+      - tempo-data:/var/tempo
+    networks: [telemetry]
+    mem_limit: 512m
+
+  grafana:
+    <<: *hardening
+    image: grafana/grafana:13.3.3
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?run scripts/setup first}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana-dashboards/eventforge.json
+    volumes:
+      - ./deploy/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/observability/grafana/dashboards:/var/lib/grafana-dashboards:ro
+      - grafana-data:/var/lib/grafana
+    tmpfs: [/tmp]
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${GRAFANA_PORT:-4812}:3000"]
+    networks: [telemetry, edge]
+    mem_limit: 512m
+    depends_on:
+      prometheus: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 60s
+      start_interval: 1s
+
+networks:
+  telemetry: { internal: true }
+
+volumes:
+  prometheus-data: {}
+  tempo-data: {}
+  grafana-data: {}

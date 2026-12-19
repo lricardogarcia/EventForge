@@ -1,0 +1,63 @@
+# Example alerts. Prometheus evaluates them and shows them under /alerts and in
+# Grafana; nobody is notified until you connect an Alertmanager.
+# Thresholds suit a small deployment: tune them against your own traffic.
+groups:
+  - name: eventforge
+    rules:
+      - alert: EventForgeOutboxStalled
+        expr: max(eventforge_outbox_oldest_age_seconds) > 60
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: Accepted events are not reaching the broker
+          description: The oldest outbox message has waited {{ $value | humanizeDuration }}. Check NATS and the publisher. Events are safe in PostgreSQL.
+          runbook: docs/runbook.md#resolve-a-backlog
+      - alert: EventForgeBacklogGrowing
+        expr: max(eventforge_deliveries_current{status="queued"}) > 1000
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: Deliveries arrive faster than workers send them
+          description: "{{ $value }} deliveries are queued. Check slow endpoints, then add workers."
+          runbook: docs/runbook.md#resolve-a-backlog
+      - alert: EventForgeDeadLetters
+        expr: sum(increase(eventforge_delivery_outcomes_total{status="dead_lettered"}[15m])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: Deliveries ran out of attempts
+          description: "About {{ $value | humanize }} deliveries were dead-lettered in 15 minutes. Repair the receiver, then replay them."
+          runbook: docs/runbook.md#restore-a-dead-lettered-delivery
+      - alert: EventForgeAttemptFailures
+        expr: |
+          sum(rate(eventforge_delivery_attempts_total{success="false"}[10m])) / sum(rate(eventforge_delivery_attempts_total[10m])) > 0.2
+          and sum(increase(eventforge_delivery_attempts_total[10m])) > 50
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: More than 20% of delivery attempts fail
+          description: "{{ $value | humanizePercentage }} of attempts failed in the last 10 minutes."
+          runbook: docs/runbook.md#diagnose-dns-and-ssrf-rejections
+      - alert: EventForgeApiErrors
+        expr: |
+          sum(rate(eventforge_http_request_duration_seconds_count{status=~"5.."}[5m])) / sum(rate(eventforge_http_request_duration_seconds_count[5m])) > 0.02
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: The API answers with server errors
+          description: "{{ $value | humanizePercentage }} of requests failed. Check PostgreSQL first."
+          runbook: docs/runbook.md#inspect-logs
+      - alert: EventForgeLeasesExpiring
+        expr: sum(increase(eventforge_scheduler_leases_recovered_total[15m])) > 5
+        labels: { severity: warning }
+        annotations:
+          summary: Workers stop in the middle of deliveries
+          description: "About {{ $value | humanize }} leases expired in 15 minutes. Look for crashes or out-of-memory kills."
+          runbook: docs/runbook.md#inspect-logs
+      - alert: EventForgeTelemetryMissing
+        expr: absent(eventforge_outbox_backlog)
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: The scheduler reports no metrics
+          description: Either the scheduler or the OpenTelemetry Collector is down. Retries and recovery depend on the scheduler.
+          runbook: docs/runbook.md#inspect-logs

@@ -1,0 +1,345 @@
+{
+  "scenarios": {
+    "ingest_10_clients": {
+      "about": "10 clients send as fast as they are answered; no endpoint, so only acceptance is measured",
+      "requests": 94264,
+      "requests_per_second": 1570.92,
+      "accepted": 94264,
+      "not_accepted": 0,
+      "dropped_iterations": 0,
+      "latency_ms": {
+        "avg": 6.13,
+        "p50": 5.71,
+        "p95": 8.86,
+        "p99": 12.54,
+        "max": 60.02
+      },
+      "peak_usage": {
+        "api-1": {
+          "cpu_percent": 342.32,
+          "memory_mib": 20.29
+        },
+        "nats-1": {
+          "cpu_percent": 6.04,
+          "memory_mib": 13.99
+        },
+        "postgres-1": {
+          "cpu_percent": 431.68,
+          "memory_mib": 364.3
+        },
+        "publisher-1": {
+          "cpu_percent": 6.54,
+          "memory_mib": 11.57
+        },
+        "receiver-1": {
+          "cpu_percent": 0.07,
+          "memory_mib": 11.74
+        },
+        "scheduler-1": {
+          "cpu_percent": 6.56,
+          "memory_mib": 9.15
+        },
+        "worker-1": {
+          "cpu_percent": 7.12,
+          "memory_mib": 17.73
+        }
+      }
+    },
+    "ingest_50_clients": {
+      "about": "50 clients send as fast as they are answered; no endpoint, so only acceptance is measured",
+      "requests": 141951,
+      "requests_per_second": 2365.31,
+      "accepted": 141951,
+      "not_accepted": 0,
+      "dropped_iterations": 0,
+      "latency_ms": {
+        "avg": 20.79,
+        "p50": 19.14,
+        "p95": 32.63,
+        "p99": 47.19,
+        "max": 259.71
+      },
+      "peak_usage": {
+        "api-1": {
+          "cpu_percent": 447.17,
+          "memory_mib": 30.05
+        },
+        "nats-1": {
+          "cpu_percent": 6.12,
+          "memory_mib": 16.62
+        },
+        "postgres-1": {
+          "cpu_percent": 628.11,
+          "memory_mib": 535
+        },
+        "publisher-1": {
+          "cpu_percent": 7.17,
+          "memory_mib": 13.96
+        },
+        "receiver-1": {
+          "cpu_percent": 0,
+          "memory_mib": 10.31
+        },
+        "scheduler-1": {
+          "cpu_percent": 11.41,
+          "memory_mib": 7.36
+        },
+        "worker-1": {
+          "cpu_percent": 17.41,
+          "memory_mib": 14.54
+        }
+      }
+    },
+    "ingest_200_clients": {
+      "about": "200 clients send as fast as they are answered; no endpoint, so only acceptance is measured",
+      "requests": 136045,
+      "requests_per_second": 2260.1,
+      "accepted": 136045,
+      "not_accepted": 0,
+      "dropped_iterations": 0,
+      "latency_ms": {
+        "avg": 87.93,
+        "p50": 83.08,
+        "p95": 123.45,
+        "p99": 165.8,
+        "max": 322.84
+      },
+      "peak_usage": {
+        "api-1": {
+          "cpu_percent": 426.51,
+          "memory_mib": 39.45
+        },
+        "nats-1": {
+          "cpu_percent": 7.06,
+          "memory_mib": 15.27
+        },
+        "postgres-1": {
+          "cpu_percent": 618.52,
+          "memory_mib": 634.6
+        },
+        "publisher-1": {
+          "cpu_percent": 7.56,
+          "memory_mib": 11.05
+        },
+        "receiver-1": {
+          "cpu_percent": 0,
+          "memory_mib": 11.73
+        },
+        "scheduler-1": {
+          "cpu_percent": 9.33,
+          "memory_mib": 7.98
+        },
+        "worker-1": {
+          "cpu_percent": 9.98,
+          "memory_mib": 16.11
+        }
+      }
+    },
+    "end_to_end_100_per_second": {
+      "about": "100 events per second arrive at a fixed rate; one endpoint, one worker",
+      "ingest": {
+        "requests": 6001,
+        "requests_per_second": 100,
+        "accepted": 6001,
+        "not_accepted": 0,
+        "dropped_iterations": 0,
+        "latency_ms": {
+          "avg": 46.63,
+          "p50": 12.91,
+          "p95": 187.84,
+          "p99": 512.48,
+          "max": 851.62
+        }
+      },
+      "backlog_at_end": 0,
+      "delivery": {
+        "deliveries": 6001,
+        "succeeded": 6001,
+        "attempts": 6001,
+        "latency_ms": {
+          "p50": 124.27,
+          "p95": 1375.3,
+          "p99": 2875.39
+        }
+      },
+      "peak_usage": {
+        "api-1": {
+          "cpu_percent": 33.27,
+          "memory_mib": 33.23
+        },
+        "nats-1": {
+          "cpu_percent": 17.11,
+          "memory_mib": 16.93
+        },
+        "postgres-1": {
+          "cpu_percent": 164.21,
+          "memory_mib": 765
+        },
+        "publisher-1": {
+          "cpu_percent": 6.82,
+          "memory_mib": 11.05
+        },
+        "receiver-1": {
+          "cpu_percent": 9.48,
+          "memory_mib": 22.78
+        },
+        "scheduler-1": {
+          "cpu_percent": 5.73,
+          "memory_mib": 6.65
+        },
+        "worker-1": {
+          "cpu_percent": 67.34,
+          "memory_mib": 19.19
+        }
+      }
+    },
+    "end_to_end_300_per_second": {
+      "about": "300 events per second arrive at a fixed rate; one endpoint, one worker",
+      "ingest": {
+        "requests": 17645,
+        "requests_per_second": 294.06,
+        "accepted": 17645,
+        "not_accepted": 0,
+        "dropped_iterations": 356,
+        "latency_ms": {
+          "avg": 84.44,
+          "p50": 6.23,
+          "p95": 574.79,
+          "p99": 1784.65,
+          "max": 2235.37
+        }
+      },
+      "backlog_at_end": 0,
+      "delivery": {
+        "deliveries": 17645,
+        "succeeded": 17645,
+        "attempts": 17645,
+        "latency_ms": {
+          "p50": 304.87,
+          "p95": 2982.11,
+          "p99": 4812.45
+        }
+      },
+      "peak_usage": {
+        "api-1": {
+          "cpu_percent": 132.77,
+          "memory_mib": 50.51
+        },
+        "nats-1": {
+          "cpu_percent": 46.58,
+          "memory_mib": 42.17
+        },
+        "postgres-1": {
+          "cpu_percent": 403.03,
+          "memory_mib": 732.8
+        },
+        "publisher-1": {
+          "cpu_percent": 6.77,
+          "memory_mib": 10.37
+        },
+        "receiver-1": {
+          "cpu_percent": 31.83,
+          "memory_mib": 27.38
+        },
+        "scheduler-1": {
+          "cpu_percent": 5.51,
+          "memory_mib": 9.88
+        },
+        "worker-1": {
+          "cpu_percent": 142.58,
+          "memory_mib": 20.38
+        }
+      }
+    },
+    "end_to_end_600_per_second": {
+      "about": "600 events per second arrive at a fixed rate; one endpoint, one worker",
+      "ingest": {
+        "requests": 35927,
+        "requests_per_second": 598.53,
+        "accepted": 35927,
+        "not_accepted": 0,
+        "dropped_iterations": 76,
+        "latency_ms": {
+          "avg": 17.08,
+          "p50": 8.18,
+          "p95": 58.03,
+          "p99": 186.79,
+          "max": 347.62
+        }
+      },
+      "backlog_at_end": 8,
+      "delivery": {
+        "deliveries": 35927,
+        "succeeded": 35927,
+        "attempts": 35927,
+        "latency_ms": {
+          "p50": 412.29,
+          "p95": 2184.11,
+          "p99": 4379.08
+        }
+      },
+      "peak_usage": {
+        "api-1": {
+          "cpu_percent": 209.61,
+          "memory_mib": 32.79
+        },
+        "nats-1": {
+          "cpu_percent": 61.32,
+          "memory_mib": 51.02
+        },
+        "postgres-1": {
+          "cpu_percent": 595.68,
+          "memory_mib": 736.4
+        },
+        "publisher-1": {
+          "cpu_percent": 13.1,
+          "memory_mib": 10.2
+        },
+        "receiver-1": {
+          "cpu_percent": 34.23,
+          "memory_mib": 34.39
+        },
+        "scheduler-1": {
+          "cpu_percent": 9.78,
+          "memory_mib": 6.45
+        },
+        "worker-1": {
+          "cpu_percent": 231.89,
+          "memory_mib": 19.16
+        }
+      }
+    },
+    "drain_1_worker": {
+      "about": "a backlog of 20000 deliveries to 4 endpoints is sent by 1 worker replica(s)",
+      "deliveries": 20000,
+      "succeeded": 20000,
+      "seconds": 18.52,
+      "deliveries_per_second": 1079.63
+    },
+    "drain_3_workers": {
+      "about": "a backlog of 20000 deliveries to 4 endpoints is sent by 3 worker replica(s)",
+      "deliveries": 20000,
+      "succeeded": 20000,
+      "seconds": 12.02,
+      "deliveries_per_second": 1663.44
+    }
+  },
+  "receiver": {
+    "requests": 101573,
+    "unique_deliveries": 101573,
+    "in_flight": 0,
+    "max_in_flight": 4,
+    "overlapping_same_delivery": 0
+  },
+  "environment": {
+    "measured_at": "2026-12-19T21:02:06.391Z",
+    "cpu": "AMD Ryzen 7 5700G with Radeon Graphics",
+    "logical_cpus": 16,
+    "memory_gib": 15.87,
+    "os": "Windows_NT 10.0.26300",
+    "docker": "29.9.3",
+    "docker_cpus": 16,
+    "docker_memory_gib": 7.69,
+    "note": "load generator, stack and receiver on one host; payload of about 1 KiB; PostgreSQL with fsync on"
+  }
+}

@@ -1,0 +1,31 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+
+# Build output
+/bin/
+/dist/
+/coverage/
+*.test
+*.out
+
+# Node
+node_modules/
+.next/
+*.tsbuildinfo
+next-env.d.ts
+test-results/
+playwright-report/
+
+# Local artefacts
+/backups/
+/benchmark/results/raw/
+.DS_Store
+.idea/
+.vscode/
+EventForge_Claude_Code_Master_Prompt.md
+EventForge_Engineering_Blueprint.md

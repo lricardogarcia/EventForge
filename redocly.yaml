@@ -1,0 +1,7 @@
+extends: [recommended]
+rules:
+  # The product runs locally, so localhost is the honest server URL.
+  no-server-example.com: off
+  tag-description: off
+  # Health probes take no input and cannot fail with a client error.
+  operation-4xx-response: off

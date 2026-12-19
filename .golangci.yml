@@ -1,0 +1,45 @@
+version: "2"
+
+run:
+  build-tags: [integration]
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - copyloopvar
+    - errorlint
+    - gocritic
+    - gosec
+    - misspell
+    - nilerr
+    - noctx
+    - revive
+    - rowserrcheck
+    - sqlclosecheck
+    - unconvert
+    - unparam
+  settings:
+    revive:
+      rules:
+        - name: exported
+        - name: package-comments
+        - name: var-naming
+          arguments: [[], [], [{ skip-package-name-checks: true }]]
+        - name: error-return
+        - name: indent-error-flow
+        - name: unused-parameter
+  exclusions:
+    rules:
+      # Usage texts are printed verbatim.
+      - linters: [staticcheck]
+        text: ST1005
+      # Tests may use fixed secrets, panicking helpers and weak configurations.
+      - path: _test\.go
+        linters: [gosec, unparam, errcheck, revive]
+
+formatters:
+  enable: [gofmt, goimports]
+  settings:
+    goimports:
+      local-prefixes: [github.com/lricardogarcia/EventForge]

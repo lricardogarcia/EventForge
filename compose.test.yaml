@@ -1,0 +1,59 @@
+# Disposable toolchain and dependencies for tests. Nothing here touches the
+# product stack: it uses its own project name, network and in-memory storage.
+name: eventforge-test
+
+services:
+  postgres:
+    image: postgres:18.7-alpine3.25
+    environment:
+      POSTGRES_USER: test
+      POSTGRES_PASSWORD: test
+      POSTGRES_DB: test
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "max_connections=400"]
+    tmpfs: ["/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "test", "-h", "127.0.0.1"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+
+  nats:
+    image: nats:2.15.4-alpine3.25
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    tmpfs: ["/data"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8222/healthz?js-enabled-only=true"]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+
+  go:
+    image: golang:1.27.5-trixie
+    working_dir: /src
+    environment:
+      TEST_DATABASE_URL: postgres://test:test@postgres:5432/test?sslmode=disable
+      TEST_NATS_URL: nats://nats:4222
+      GOFLAGS: -buildvcs=false
+    volumes:
+      - .:/src
+      - gomod:/go/pkg/mod
+      - gocache:/root/.cache/go-build
+      - gobin:/go/bin
+
+  lint:
+    image: golangci/golangci-lint:v2.16.0-alpine
+    working_dir: /src
+    environment:
+      GOFLAGS: -buildvcs=false
+    volumes:
+      - .:/src
+      - gomod:/go/pkg/mod
+      - gocache:/root/.cache/go-build
+      - lintcache:/root/.cache/golangci-lint
+    command: ["golangci-lint", "run", "./..."]
+
+volumes:
+  gomod:
+  gocache:
+  gobin:
+  lintcache:

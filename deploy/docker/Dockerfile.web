@@ -1,0 +1,28 @@
+# syntax=docker/dockerfile:1
+FROM node:24.24.0-alpine3.25 AS deps
+WORKDIR /app
+ENV NEXT_TELEMETRY_DISABLED=1 COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+RUN npm install -g pnpm@12.30.1
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile
+COPY . .
+
+# Static checks: docker build --target check --build-context openapi=openapi -f deploy/docker/Dockerfile.web web
+FROM deps AS check
+COPY --from=openapi eventforge.yaml /openapi/eventforge.yaml
+RUN pnpm generate:check && pnpm lint && pnpm typecheck
+
+FROM deps AS build
+RUN pnpm build
+
+FROM node:24.24.0-alpine3.25
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=4810
+# Take security fixes that are newer than the base image, then drop the package
+# managers: the server runs with node alone.
+RUN apk upgrade --no-cache && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/yarn* /usr/local/bin/yarn*
+COPY --from=build /app/.next/standalone ./
+COPY --from=build /app/.next/static ./.next/static
+USER node
+EXPOSE 4810
+CMD ["node", "server.js"]

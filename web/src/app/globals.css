@@ -1,0 +1,85 @@
+@import "tailwindcss";
+@import "@fontsource-variable/instrument-sans";
+@import "@fontsource-variable/jetbrains-mono";
+
+:root {
+  color-scheme: light dark;
+  --canvas: #f4f5f7;
+  --surface: #ffffff;
+  --sunken: #eceef1;
+  --line: #dde0e5;
+  --control: #868e99;
+  --ink: #16191d;
+  --ink-2: #555c66;
+  --accent: #1b64be;
+  --focus: #257de0;
+  --good: #00794f;
+  --warn: #9a5b00;
+  --bad: #c02a2b;
+  --bad-wash: #fdeeee;
+  --warn-wash: #fdf4e3;
+  --good-wash: #e8f6ef;
+  --accent-wash: #e9f2fc;
+  --chart-1: #257de0;
+  --chart-fail: #dc3c3d;
+  --grid: #e6e8ec;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #101113;
+    --surface: #191919;
+    --sunken: #242527;
+    --line: #313337;
+    --control: #7c828b;
+    --ink: #efefef;
+    --ink-2: #a6abb3;
+    --accent: #84b9f3;
+    --focus: #519ced;
+    --good: #35c48d;
+    --warn: #f0b44b;
+    --bad: #f38a8a;
+    --bad-wash: #331c1d;
+    --warn-wash: #302615;
+    --good-wash: #142a21;
+    --accent-wash: #17273a;
+    --chart-1: #338ced;
+    --grid: #2b2d30;
+  }
+}
+
+@theme inline {
+  --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-line: var(--line);
+  --color-control: var(--control);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-accent: var(--accent);
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-bad-wash: var(--bad-wash);
+  --color-warn-wash: var(--warn-wash);
+  --color-good-wash: var(--good-wash);
+  --color-accent-wash: var(--accent-wash);
+}
+
+@layer base {
+  html { background: var(--canvas); color: var(--ink); -webkit-text-size-adjust: 100%; }
+  body { font-family: var(--font-sans); font-size: 0.9375rem; line-height: 1.5; }
+  h1, h2, h3 { text-wrap: balance; }
+  button:not(:disabled), summary, select:not(:disabled), label:has(input[type="checkbox"]) { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+  ::selection { background: var(--ink); color: var(--surface); }
+  code, pre, .mono { font-family: var(--font-mono); font-size: 0.86em; font-variant-ligatures: none; }
+  @media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  }
+}
+
+dialog::backdrop { background: rgb(10 12 15 / 0.55); }
+/* The page behind a modal must not scroll. */
+html:has(dialog[open]) { overflow: hidden; }

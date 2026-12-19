@@ -1,0 +1,7 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Placeholder in the request example that the dashboard and the docs show"
+regexTarget = "line"
+regexes = ['''YOUR_API_KEY''']

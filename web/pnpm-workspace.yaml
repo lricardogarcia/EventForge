@@ -1,0 +1,4 @@
+# openapi-typescript declares TypeScript 5 as its peer; the types it generates
+# are checked by TypeScript 6 in `pnpm typecheck`.
+overrides:
+  "openapi-typescript>typescript:peer": "^6.0.0"

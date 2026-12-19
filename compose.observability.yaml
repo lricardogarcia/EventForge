@@ -51,7 +51,7 @@ services:
 
   tempo:
     <<: *hardening
-    image: grafana/tempo:2.10.11
+    image: grafana/tempo:3.1.2
     command: ["-config.file=/etc/tempo.yaml"]
     volumes:
       - ./deploy/observability/tempo.yaml:/etc/tempo.yaml:ro

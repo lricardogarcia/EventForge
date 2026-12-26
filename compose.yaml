@@ -57,7 +57,7 @@ x-app-health: &app-health
 
 services:
   postgres:
-    image: postgres:18.7-alpine3.25
+    image: postgres:19.0-alpine3.25
     environment:
       POSTGRES_USER: eventforge
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/setup first}
